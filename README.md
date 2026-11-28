@@ -3,7 +3,7 @@
 A learning project built incrementally with Spring Boot, React, TypeScript,
 Tailwind CSS, and PostgreSQL.
 
-## Current step: React account forms
+## Current step: post ownership schema
 
 The backend uses Java 25, Spring Boot, Maven, and PostgreSQL 18. The frontend
 uses React, TypeScript, Tailwind CSS, and Vite. The feed displays the newest posts from the backend API.
@@ -326,8 +326,8 @@ sudo docker compose exec postgres psql -U reddit -d reddit_clone -c 'SELECT vers
 
 `UsersSchemaTests` verifies storage, generated IDs/timestamps, duplicate and
 case-insensitive usernames, username format, and required password hashes.
-Test rows are rolled back. The existing posts schema and API are unchanged;
-we will link posts to authors when we add authenticated posting.
+Test rows are rolled back. Post ownership is introduced separately by V3,
+described below.
 
 ### Register an account
 
@@ -508,6 +508,36 @@ TypeScript checking and the production build. Tests cover account restoration,
 cookies, request formats, CSRF renewal/retry, validation/conflict errors,
 logout, and response validation. The browser checklist above verifies the
 interactive forms and navigation.
+
+### Link posts to their authors
+
+`V3__add_post_authors.sql` adds nullable `posts.author_id`, referencing
+`users.id`. One user can author many posts, while each authored post references
+one user. Existing posts retain their IDs, content, and timestamps and receive
+`NULL` as their author; the sample-data script continues to work unchanged.
+The future creation API will require a signed-in author for every new post.
+
+The foreign key rejects references to nonexistent users. `ON DELETE RESTRICT`
+prevents deleting a user who still has posts, preserving those relationships
+until we implement an explicit account-deletion policy. An index on `author_id`
+supports lookups of a user's posts and foreign-key checks involving that user.
+
+Flyway applies V3 at the next backend startup or test run. From the repository
+root, inspect the updated table after running the tests:
+
+```bash
+sudo docker compose exec postgres psql -U reddit -d reddit_clone -c '\d posts'
+sudo docker compose exec postgres psql -U reddit -d reddit_clone -c 'SELECT id, title, author_id FROM posts ORDER BY id;'
+```
+
+Expect a nullable bigint `author_id`, the `posts_author_fk` constraint, and
+the `posts_author_id_idx` index. Existing sample posts should show empty/null
+authors. No account ownership is inferred or assigned to sample content.
+
+`PostOwnershipSchemaTests` verifies multiple posts for one author, support for
+authorless sample posts, rejection of missing authors, and restricted deletion
+of referenced users. All test rows are rolled back. The API response and React
+display are unchanged at this checkpoint; creation and author display come next.
 
 ## Development workflow
 
