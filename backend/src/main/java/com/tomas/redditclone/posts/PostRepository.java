@@ -39,4 +39,12 @@ public class PostRepository {
                 WHERE id = ?
                 """, POST_MAPPER, id).stream().findFirst();
     }
+
+    public Post create(String title, String body, long authorId) {
+        return jdbcTemplate.queryForObject("""
+                INSERT INTO posts (title, body, author_id)
+                VALUES (?, ?, ?)
+                RETURNING id, title, body, created_at
+                """, POST_MAPPER, title, body, authorId);
+    }
 }

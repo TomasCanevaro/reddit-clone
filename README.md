@@ -3,7 +3,7 @@
 A learning project built incrementally with Spring Boot, React, TypeScript,
 Tailwind CSS, and PostgreSQL.
 
-## Current step: post ownership schema
+## Current step: authenticated post creation API
 
 The backend uses Java 25, Spring Boot, Maven, and PostgreSQL 18. The frontend
 uses React, TypeScript, Tailwind CSS, and Vite. The feed displays the newest posts from the backend API.
@@ -515,7 +515,7 @@ interactive forms and navigation.
 `users.id`. One user can author many posts, while each authored post references
 one user. Existing posts retain their IDs, content, and timestamps and receive
 `NULL` as their author; the sample-data script continues to work unchanged.
-The future creation API will require a signed-in author for every new post.
+The creation API requires a signed-in author for every new post.
 
 The foreign key rejects references to nonexistent users. `ON DELETE RESTRICT`
 prevents deleting a user who still has posts, preserving those relationships
@@ -536,8 +536,56 @@ authors. No account ownership is inferred or assigned to sample content.
 
 `PostOwnershipSchemaTests` verifies multiple posts for one author, support for
 authorless sample posts, rejection of missing authors, and restricted deletion
-of referenced users. All test rows are rolled back. The API response and React
-display are unchanged at this checkpoint; creation and author display come next.
+of referenced users. All test rows are rolled back. Post read responses keep
+their existing shape; creation is described below. The React creation form
+and author display come next.
+
+### Create a post through the API
+
+`POST /api/posts` accepts JSON with a required `title` and optional `body`.
+It requires an authenticated session and a valid CSRF token.
+
+- Titles must be nonblank and at most 300 characters before normalization.
+  Leading/trailing whitespace is stripped before saving.
+- Bodies may contain up to 40,000 characters; omitted or null bodies become
+  an empty string. Body text, whitespace, and line breaks are preserved.
+- The author is always the signed-in account. Client-supplied author IDs are
+  ignored; they cannot assign the post to someone else.
+- Success returns HTTP 201, the created post (`id`, `title`, `body`,
+  `createdAt`), and a `Location: /api/posts/{id}` header.
+- Invalid fields or malformed JSON return 400. Anonymous requests with valid
+  CSRF return 401; missing or invalid CSRF returns 403 before the handler runs.
+
+After restarting Spring Boot, log in using the session walkthrough above.
+Before logging out, obtain a fresh token and publish a local test post:
+
+```bash
+AUTH_CSRF=$(curl -fsS -c "$AUTH_COOKIES" -b "$AUTH_COOKIES" http://localhost:8080/api/auth/csrf | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+
+curl -i http://localhost:8080/api/posts \
+  -b "$AUTH_COOKIES" -c "$AUTH_COOKIES" \
+  -H "X-CSRF-TOKEN: $AUTH_CSRF" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"My first published post","body":"Hello from my signed-in account!"}'
+```
+
+This persists a real post in the local database. Open its ID at
+`http://localhost:5173/posts/{id}` or refresh the feed. From the repository root,
+verify ownership in PostgreSQL:
+
+```bash
+sudo docker compose exec postgres psql -U reddit -d reddit_clone -c 'SELECT p.id, p.title, u.username FROM posts p LEFT JOIN users u ON u.id = p.author_id ORDER BY p.created_at DESC, p.id DESC LIMIT 10;'
+```
+
+`PostController` validates input and obtains the author from `AccountPrincipal`.
+`PostCreationService` normalizes the title/body. `PostRepository` uses one
+parameterized `INSERT ... RETURNING` statement to persist the post and obtain
+its generated ID and timestamp. No new database migration is needed.
+
+`PostCreationApiTests` verifies successful creation and public readback,
+ownership spoofing protection, optional body handling, length limits,
+validation, malformed JSON, anonymous access, missing/invalid CSRF, and
+creation using a real login session. All inserted test rows are rolled back.
 
 ## Development workflow
 
