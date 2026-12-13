@@ -3,7 +3,7 @@
 A learning project built incrementally with Spring Boot, React, TypeScript,
 Tailwind CSS, and PostgreSQL.
 
-## Current step: post creation form and author display
+## Current step: communities schema
 
 The backend uses Java 25, Spring Boot, Maven, and PostgreSQL 18. The frontend
 uses React, TypeScript, Tailwind CSS, and Vite. The feed displays the newest posts from the backend API.
@@ -177,7 +177,7 @@ requests into PostgreSQL's protocol. Flyway manages database schema migrations.
 | `created_at` | Timestamp with time zone, set automatically on insertion |
 
 An index on creation time and ID supports the upcoming newest-first feed.
-Community relationships will be added in a later step.
+Community relationships are introduced by V4, described below.
 
 Spring Boot runs Flyway on startup using our existing database connection.
 Flyway discovers `V1__create_posts.sql`: `V1` is the version, the double
@@ -636,6 +636,48 @@ repeating a publication. Draft tests cover restoration, clearing, storage
 failures, and preserving a newer draft if an older request finishes late.
 Backend tests cover authors in feed/detail/creation responses, nullable
 legacy authors, and credential exclusion.
+
+### Communities schema
+
+`V4__create_communities.sql` creates the database foundation for subreddits.
+
+| Column | Meaning |
+| --- | --- |
+| `id` | Generated primary key |
+| `name` | Unique name for URLs, 3–21 ASCII letters, digits, or underscores |
+| `title` | Required display title, up to 100 characters |
+| `description` | Optional text, up to 500 characters; defaults to an empty string |
+| `created_by` | Required reference to the user who created the community |
+| `created_at` | Automatically generated timestamp with time zone |
+
+The name identifies the community, such as `learnjava`; its title can be
+`Learning Java`. The unique index on `lower(name)` prevents names differing
+only in capitalization from becoming separate communities.
+
+Posts receive a nullable `community_id` foreign key. Existing posts retain
+their content and authors and have no community assigned. The current post
+creation API continues to work unchanged while community selection is built.
+Later, new posts will require an explicitly selected community. Existing
+content is not assigned to an invented default community.
+
+Foreign keys reject nonexistent creators and communities. Deleting a community
+with posts, or a user who created a community, is restricted until we implement
+explicit deletion behavior. The index on `(community_id, created_at DESC,
+id DESC)` supports the upcoming newest-first feed within a community.
+
+Flyway applies V4 on backend startup or test runs. From the repository root,
+inspect the schema after running the backend tests:
+
+```bash
+sudo docker compose exec postgres psql -U reddit -d reddit_clone -c '\d communities'
+sudo docker compose exec postgres psql -U reddit -d reddit_clone -c '\d posts'
+```
+
+`CommunitiesSchemaTests` checks metadata, case-insensitive uniqueness, name
+format, required title, creator references, post relationships, compatibility
+with unassigned posts, and restricted deletion. Test rows are rolled back.
+This checkpoint adds no community API or UI; browsing and creating communities
+will follow, then selecting a community when publishing a post.
 
 ## Development workflow
 
