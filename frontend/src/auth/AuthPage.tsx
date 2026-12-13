@@ -10,7 +10,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const navigate = useNavigate()
   const location = useLocation()
   const registration = mode === 'register'
-  const notice = location.state as { registered?: boolean; username?: string } | null
+  const notice = location.state as { registered?: boolean; username?: string; returnTo?: string } | null
+  const returnTo = notice?.returnTo === '/submit' ? '/submit' : '/'
   const [username, setUsername] = useState(notice?.username ?? '')
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
@@ -28,7 +29,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     if (error) errorRef.current?.focus()
   }, [error])
 
-  if (state.kind === 'authenticated') return <Navigate to="/" replace />
+  if (state.kind === 'authenticated') return <Navigate to={returnTo} replace />
   if (state.kind === 'loading') return <p role="status">Checking your session…</p>
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -42,13 +43,13 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         await register(username, password)
         if (active.current) {
           setPassword('')
-          navigate('/login', { replace: true, state: { registered: true, username } })
+          navigate('/login', { replace: true, state: { registered: true, username, returnTo } })
         }
       } else {
         await signIn(username, password)
         if (active.current) {
           setPassword('')
-          navigate('/', { replace: true })
+          navigate(returnTo, { replace: true })
         }
       }
     } catch (failure) {
@@ -107,7 +108,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       </form>
       <p className="mt-6 text-sm text-slate-600 dark:text-slate-300">
         {registration ? 'Already have an account? ' : 'New here? '}
-        <Link to={registration ? '/login' : '/register'} className="rounded font-semibold text-orange-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-600 dark:text-orange-400">
+        <Link to={registration ? '/login' : '/register'} state={{ returnTo }} className="rounded font-semibold text-orange-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-600 dark:text-orange-400">
           {registration ? 'Log in' : 'Create an account'}
         </Link>
       </p>

@@ -56,6 +56,9 @@ class PostCreationApiTests {
                 .andExpect(content().contentTypeCompatibleWith("application/json"))
                 .andExpect(jsonPath("$.title").value("My first post"))
                 .andExpect(jsonPath("$.body").value(body))
+                .andExpect(jsonPath("$.author.id").value(author.profile().id()))
+                .andExpect(jsonPath("$.author.username").value(author.profile().username()))
+                .andExpect(jsonPath("$.author.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$.createdAt").isString())
                 .andReturn();
         long id = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
@@ -151,7 +154,10 @@ class PostCreationApiTests {
                 "title", "My own post", "body", "Not someone else's post.",
                 "authorId", otherUser.profile().id(), "author_id", otherUser.profile().id()));
         var result = mockMvc.perform(postAs(actualAuthor).content(payload))
-                .andExpect(status().isCreated()).andReturn();
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.author.id").value(actualAuthor.profile().id()))
+                .andExpect(jsonPath("$.author.username").value(actualAuthor.profile().username()))
+                .andReturn();
         long id = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
         assertEquals(actualAuthor.profile().id(), jdbcTemplate.queryForObject(
                 "SELECT author_id FROM posts WHERE id = ?", Long.class, id));

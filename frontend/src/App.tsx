@@ -4,6 +4,7 @@ import { AuthControls } from './auth/AuthControls'
 import { AuthPage } from './auth/AuthPage'
 import { FeedPage } from './posts/FeedPage'
 import { PostPage } from './posts/PostPage'
+import { SubmitPage } from './posts/SubmitPage'
 import { NotFound } from './posts/NotFound'
 
 function App() {
@@ -25,6 +26,7 @@ function App() {
         <Routes>
           <Route path="/" element={<FeedPage />} />
           <Route path="/posts/:id" element={<PostPage />} />
+          <Route path="/submit" element={<SubmitPage />} />
           <Route path="/login" element={<AuthPage key="login" mode="login" />} />
           <Route path="/register" element={<AuthPage key="register" mode="register" />} />
           <Route path="*" element={<NotFound />} />

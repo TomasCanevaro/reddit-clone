@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -83,7 +84,32 @@ class PostApiTests {
                 .andExpect(jsonPath("$.id").value(id))
                 .andExpect(jsonPath("$.title").value("Requested post"))
                 .andExpect(jsonPath("$.body").value("Full post body"))
+                .andExpect(jsonPath("$.author").isEmpty())
                 .andExpect(jsonPath("$.createdAt").value("2026-01-01T10:00:00Z"));
+    }
+
+    @Test
+    void feedAndDetailIncludeOnlyPublicAuthorInformation() throws Exception {
+        String username = "User_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        Long authorId = jdbcTemplate.queryForObject(
+                "INSERT INTO users (username, password_hash) VALUES (?, ?) RETURNING id",
+                Long.class, username, "test-only-hash-placeholder");
+        Long postId = jdbcTemplate.queryForObject(
+                "INSERT INTO posts (title, author_id) VALUES (?, ?) RETURNING id",
+                Long.class, "An authored post", authorId);
+
+        mockMvc.perform(get("/api/posts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].author.id").value(authorId))
+                .andExpect(jsonPath("$[0].author.username").value(username))
+                .andExpect(jsonPath("$[0].author.passwordHash").doesNotExist())
+                .andExpect(jsonPath("$[0].author.password_hash").doesNotExist());
+        mockMvc.perform(get("/api/posts/{id}", postId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.author.id").value(authorId))
+                .andExpect(jsonPath("$.author.username").value(username))
+                .andExpect(jsonPath("$.author.passwordHash").doesNotExist())
+                .andExpect(jsonPath("$.author.password_hash").doesNotExist());
     }
 
     @Test

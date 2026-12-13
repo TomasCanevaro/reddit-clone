@@ -39,7 +39,7 @@ async function readUser(response: Response): Promise<User> {
   return { id: value.id, username: value.username, createdAt: value.createdAt }
 }
 
-async function csrfPost(path: string, options: RequestInit): Promise<Response> {
+export async function csrfPost(path: string, options: RequestInit): Promise<Response> {
   // Fetch before each write: login/logout rotate the token, and sessions expire.
   for (let attempt = 0; attempt < 2; attempt++) {
     const csrfResponse = await request('/api/auth/csrf')

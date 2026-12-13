@@ -1,6 +1,7 @@
 package com.tomas.redditclone.posts;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PostCreationService {
@@ -11,8 +12,11 @@ public class PostCreationService {
         this.postRepository = postRepository;
     }
 
+    @Transactional
     public Post create(CreatePostRequest request, long authorId) {
-        return postRepository.create(request.title().strip(),
+        long id = postRepository.create(request.title().strip(),
                 request.body() == null ? "" : request.body(), authorId);
+        return postRepository.findById(id)
+                .orElseThrow(() -> new IllegalStateException("Created post could not be read back."));
     }
 }

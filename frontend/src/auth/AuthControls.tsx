@@ -38,6 +38,7 @@ export function AuthControls() {
       )}
       {state.kind === 'authenticated' && (
         <>
+          <Link to="/submit" className={buttonClass}>Create post</Link>
           <span className="text-sm font-medium">u/{state.user.username}</span>
           <button type="button" disabled={pending} onClick={() => void logout()} className={buttonClass}>
             {pending ? 'Logging out…' : 'Log out'}

@@ -3,7 +3,7 @@
 A learning project built incrementally with Spring Boot, React, TypeScript,
 Tailwind CSS, and PostgreSQL.
 
-## Current step: authenticated post creation API
+## Current step: post creation form and author display
 
 The backend uses Java 25, Spring Boot, Maven, and PostgreSQL 18. The frontend
 uses React, TypeScript, Tailwind CSS, and Vite. The feed displays the newest posts from the backend API.
@@ -177,7 +177,7 @@ requests into PostgreSQL's protocol. Flyway manages database schema migrations.
 | `created_at` | Timestamp with time zone, set automatically on insertion |
 
 An index on creation time and ID supports the upcoming newest-first feed.
-Authors, communities, and sample posts will be added in later steps.
+Community relationships will be added in a later step.
 
 Spring Boot runs Flyway on startup using our existing database connection.
 Flyway discovers `V1__create_posts.sql`: `V1` is the version, the double
@@ -206,7 +206,8 @@ curl http://localhost:8080/api/posts
 The endpoint returns a JSON array containing the 50 newest posts, ordered by
 `created_at DESC, id DESC`. If no posts exist, it returns `[]` with HTTP 200.
 This initial limit bounds the response; pagination will be added later.
-Each post contains `id`, `title`, `body`, and `createdAt` (an ISO-8601 timestamp).
+Each post contains `id`, `title`, `body`, `createdAt` (an ISO-8601 timestamp),
+and `author` (an object with `id` and `username`, or null for legacy/sample posts).
 
 To load optional sample posts, run from the repository root:
 
@@ -227,8 +228,7 @@ Request flow:
 
 There is no service layer yet because this endpoint has no business rules
 beyond reading posts. We can introduce one when those rules appear.
-The React feed displays this endpoint's posts. There are no voting,
-commenting, or creation controls yet.
+The React feed displays this endpoint's posts. Voting and commenting come later.
 
 `PostApiTests` verifies the HTTP response with real database queries: empty
 results, field mapping, newest-first order, timestamp ties, and the 50-post
@@ -237,8 +237,8 @@ each test, preserving existing posts (identity sequences can still advance).
 
 ### Read an individual post
 
-`GET /api/posts/{id}` returns a single post with `id`, `title`, `body`, and
-`createdAt`. Restart Spring Boot after pulling code changes, then use an ID
+`GET /api/posts/{id}` returns a single post with `id`, `title`, `body`,
+`createdAt`, and public `author` information. Restart Spring Boot after pulling code changes, then use an ID
 returned by the feed:
 
 ```bash
@@ -536,9 +536,8 @@ authors. No account ownership is inferred or assigned to sample content.
 
 `PostOwnershipSchemaTests` verifies multiple posts for one author, support for
 authorless sample posts, rejection of missing authors, and restricted deletion
-of referenced users. All test rows are rolled back. Post read responses keep
-their existing shape; creation is described below. The React creation form
-and author display come next.
+of referenced users. All test rows are rolled back. Post read responses now
+include public author metadata, as described below.
 
 ### Create a post through the API
 
@@ -552,7 +551,7 @@ It requires an authenticated session and a valid CSRF token.
 - The author is always the signed-in account. Client-supplied author IDs are
   ignored; they cannot assign the post to someone else.
 - Success returns HTTP 201, the created post (`id`, `title`, `body`,
-  `createdAt`), and a `Location: /api/posts/{id}` header.
+  `createdAt`, `author`), and a `Location: /api/posts/{id}` header.
 - Invalid fields or malformed JSON return 400. Anonymous requests with valid
   CSRF return 401; missing or invalid CSRF returns 403 before the handler runs.
 
@@ -578,14 +577,65 @@ sudo docker compose exec postgres psql -U reddit -d reddit_clone -c 'SELECT p.id
 ```
 
 `PostController` validates input and obtains the author from `AccountPrincipal`.
-`PostCreationService` normalizes the title/body. `PostRepository` uses one
-parameterized `INSERT ... RETURNING` statement to persist the post and obtain
-its generated ID and timestamp. No new database migration is needed.
+`PostCreationService` normalizes the title/body. `PostRepository` inserts
+the post and reads it back with its author in the same service transaction.
+If readback fails, the insert rolls back as well. Feed/detail queries use a
+left join to include author IDs and usernames without dropping authorless
+sample posts. No new database migration is needed.
 
 `PostCreationApiTests` verifies successful creation and public readback,
 ownership spoofing protection, optional body handling, length limits,
 validation, malformed JSON, anonymous access, missing/invalid CSRF, and
 creation using a real login session. All inserted test rows are rolled back.
+
+### Publish from the React app
+
+Restart Spring Boot after updating the code, then start Vite. Open
+http://localhost:5173 and sign in. The header's **Create post** link opens
+`/submit`, with title/body fields, character counts, and a **Publish post**
+button. After publishing, the app opens the new post. The feed and detail
+page display `u/username`; legacy/sample posts show **Author unavailable**.
+Only an author's ID and username are included in API responses, never credentials.
+
+The form has native length/required checks and inline server validation
+messages. It disables publication while a request is pending and never sends
+an author ID. A network failure is not automatically retried because the
+post may already have been saved; check the feed before manually trying again.
+Only a rejected CSRF request is retried once with a fresh token.
+
+Draft text is saved in this tab's sessionStorage. Navigating to login or
+reloading the page restores it. Successful publication or **Discard draft**
+clears it. If storage is unavailable, the editor still works in memory and
+explains that the draft cannot survive navigation. Credentials remain out
+of browser storage.
+
+If the session expires while editing, a 401 response prompts you to log in
+again without clearing the draft. The login/register flow carries an allowed
+return destination (`/submit`) and returns you to the editor. Signed-out
+visitors who open `/submit` can view a saved draft, but must log in to edit
+and publish.
+
+Browser review:
+
+1. Sign in, open **Create post**, and publish a title and multiline body.
+   Check the resulting page, author name, and newest-first feed placement.
+2. Publish a title-only post. Check whitespace-only titles and length limits.
+3. Reload an unfinished draft or navigate away and return. Confirm its text
+   remains; publishing/discarding should clear it.
+4. To simulate expiry, keep a draft open and log out in another tab. Try
+   publishing in the first tab. Follow **Continue to login**, log back in,
+   and confirm the editor restores the draft before publishing.
+5. Stop the backend and attempt to publish. Check the failure message and
+   retained draft. Restart the backend and check the feed before retrying.
+6. Verify both themes, keyboard labels/focus, and narrow layouts. Check an
+   authorless sample post still appears in the feed and detail page.
+
+Frontend API tests cover publication, session expiry, server field errors,
+public author validation, and uncertain network/server outcomes without
+repeating a publication. Draft tests cover restoration, clearing, storage
+failures, and preserving a newer draft if an older request finishes late.
+Backend tests cover authors in feed/detail/creation responses, nullable
+legacy authors, and credential exclusion.
 
 ## Development workflow
 
