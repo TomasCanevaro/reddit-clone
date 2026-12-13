@@ -11,7 +11,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const location = useLocation()
   const registration = mode === 'register'
   const notice = location.state as { registered?: boolean; username?: string; returnTo?: string } | null
-  const returnTo = notice?.returnTo === '/submit' ? '/submit' : '/'
+  const returnTo = notice?.returnTo === '/submit' || notice?.returnTo === '/communities/new' ? notice.returnTo : '/'
   const [username, setUsername] = useState(notice?.username ?? '')
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)

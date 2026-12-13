@@ -6,6 +6,8 @@ import { FeedPage } from './posts/FeedPage'
 import { PostPage } from './posts/PostPage'
 import { SubmitPage } from './posts/SubmitPage'
 import { NotFound } from './posts/NotFound'
+import { CommunitiesPage } from './communities/CommunitiesPage'
+import { CreateCommunityPage } from './communities/CreateCommunityPage'
 
 function App() {
   return (
@@ -16,6 +18,7 @@ function App() {
             <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-600 font-bold text-white">r/</span>
             <span className="text-xl font-bold tracking-tight">reddit clone</span>
           </Link>
+          <Link to="/communities" className="rounded px-2 py-2 font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-4">Communities</Link>
           <div className="ml-auto flex flex-wrap items-center gap-3">
             <AuthControls />
             <ThemeToggle />
@@ -26,6 +29,8 @@ function App() {
         <Routes>
           <Route path="/" element={<FeedPage />} />
           <Route path="/posts/:id" element={<PostPage />} />
+          <Route path="/communities" element={<CommunitiesPage />} />
+          <Route path="/communities/new" element={<CreateCommunityPage />} />
           <Route path="/submit" element={<SubmitPage />} />
           <Route path="/login" element={<AuthPage key="login" mode="login" />} />
           <Route path="/register" element={<AuthPage key="register" mode="register" />} />

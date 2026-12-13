@@ -3,7 +3,7 @@
 A learning project built incrementally with Spring Boot, React, TypeScript,
 Tailwind CSS, and PostgreSQL.
 
-## Current step: communities API
+## Current step: React community directory and creation form
 
 The backend uses Java 25, Spring Boot, Maven, and PostgreSQL 18. The frontend
 uses React, TypeScript, Tailwind CSS, and Vite. The feed displays the newest posts from the backend API.
@@ -738,6 +738,46 @@ collisions even if requests arrive simultaneously.
 result limit, creation and ownership, case-insensitive conflicts, field
 boundaries, optional descriptions, malformed JSON, login, and CSRF. Test
 inserts/deletes are rolled back so existing posts and communities remain.
+
+### Browse and create communities in React
+
+The header's **Communities** link opens `/communities`, a public alphabetical
+directory. It handles loading, an empty directory, errors/retry, and the API's
+50-entry limit. Each entry shows its name, display title, and description.
+Community-specific post pages and selecting a community when publishing are
+separate upcoming checkpoints.
+
+**Create community** opens `/communities/new`. Signed-in users can fill in the
+name, title, and optional description. Native browser checks and server field
+messages enforce the API limits; duplicate names are shown next to the name
+field. Success displays the created community and a link back to the directory.
+The confirmation includes the new community even when its alphabetical position
+would put it beyond the directory's first 50 results.
+
+The form keeps its draft in this tab's sessionStorage under a separate key
+from post drafts. An expired session prompts login and returns to the form
+without losing the draft. The login/register flow accepts only known internal
+return destinations (`/submit` and `/communities/new`). Successful creation
+clears the submitted draft. A connection failure does not automatically repeat
+the creation request; check the directory before retrying.
+
+Browser review, with PostgreSQL, Spring Boot, and Vite running:
+
+1. Open **Communities** while signed out. Verify the directory or empty state.
+2. Open **Create community**, follow login, and confirm you return to the form.
+3. Create a community with a unique name, display title, and multiline
+   description. Check the success confirmation, then the refreshed directory.
+4. Repeat with the same name using different capitalization. Check the inline
+   conflict message. Verify invalid names, blank titles, and length limits.
+5. Leave a draft open and log out in another tab. Submit, follow login, and
+   verify the draft is restored. Existing post drafts should remain separate.
+6. Stop the backend and refresh the directory or submit a form. Verify the
+   error state, restart the backend, and recover. Review both themes, keyboard
+   navigation, and a narrow browser window.
+
+Frontend tests cover directory responses, credentialed/CSRF creation requests,
+validation/conflict errors, expired sessions, uncertain network outcomes, and
+draft restoration/isolation. Run `npm test` and `npm run build` in `frontend/`.
 
 ## Development workflow
 
