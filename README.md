@@ -3,7 +3,7 @@
 A learning project built incrementally with Spring Boot, React, TypeScript,
 Tailwind CSS, and PostgreSQL.
 
-## Current step: communities schema
+## Current step: communities API
 
 The backend uses Java 25, Spring Boot, Maven, and PostgreSQL 18. The frontend
 uses React, TypeScript, Tailwind CSS, and Vite. The feed displays the newest posts from the backend API.
@@ -676,8 +676,68 @@ sudo docker compose exec postgres psql -U reddit -d reddit_clone -c '\d posts'
 `CommunitiesSchemaTests` checks metadata, case-insensitive uniqueness, name
 format, required title, creator references, post relationships, compatibility
 with unassigned posts, and restricted deletion. Test rows are rolled back.
-This checkpoint adds no community API or UI; browsing and creating communities
-will follow, then selecting a community when publishing a post.
+The community API is described below. Community pages and selecting a
+community when publishing a post will follow.
+
+### Browse and create communities through the API
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/communities` | Public alphabetical directory, ignoring case, limited to 50 entries |
+| `GET /api/communities/{name}` | Public case-insensitive lookup; 404 if missing |
+| `POST /api/communities` | Requires login and CSRF; creates a community and returns 201 |
+
+Responses contain `id`, `name`, `title`, `description`, and `createdAt`.
+Creation normalizes the name to lowercase and strips surrounding title
+whitespace. Description text is preserved; missing or null descriptions
+become an empty string. The creator is taken from the signed-in session,
+never from request fields. Existing community names, including case variants,
+return 409; invalid fields or malformed JSON return 400. Validation errors
+include an `errors` object with field messages.
+
+Restart Spring Boot, log in through the React app, and run this in the browser
+console at http://localhost:5173 to create a local community:
+
+```js
+const csrf = await fetch('/api/auth/csrf').then(r => r.json());
+const response = await fetch('/api/communities', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    [csrf.headerName]: csrf.token,
+  },
+  body: JSON.stringify({
+    name: 'learnjava',
+    title: 'Learning Java',
+    description: 'Questions, projects, and discoveries about Java.',
+  }),
+});
+console.log(response.status, await response.json());
+```
+
+Expect 201 with a `Location` header pointing to `/api/communities/learnjava`.
+Repeating the request returns 409 without changing the existing community.
+You can inspect public reads from a terminal:
+
+```bash
+curl http://localhost:8080/api/communities
+curl -i http://localhost:8080/api/communities/LEARNJAVA
+```
+
+An empty directory returns `[]` with 200. Directory pagination will be added
+later; this first endpoint caps results at 50. These endpoints do not yet
+provide community-specific post feeds or change the existing post-creation
+contract.
+
+`CommunityController` handles HTTP and validation. `CommunityCreationService`
+normalizes input; `CommunityRepository` performs parameterized SQL. As with
+registration, an `ON CONFLICT` insert lets the unique index resolve name
+collisions even if requests arrive simultaneously.
+
+`CommunityApiTests` checks public listing/lookup, alphabetical order and the
+result limit, creation and ownership, case-insensitive conflicts, field
+boundaries, optional descriptions, malformed JSON, login, and CSRF. Test
+inserts/deletes are rolled back so existing posts and communities remain.
 
 ## Development workflow
 
