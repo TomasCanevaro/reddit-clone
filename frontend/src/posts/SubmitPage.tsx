@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useAuth } from '../auth/AuthContext'
+import { fetchCommunities, fetchCommunity, type Community } from '../communities/api'
 import { createPost, PostError } from './api'
 import { clearDraft, loadDraft, saveDraft } from './draft'
 
@@ -14,6 +15,9 @@ export function SubmitPage() {
   const [pending, setPending] = useState(false)
   const [expired, setExpired] = useState(false)
   const [error, setError] = useState('')
+  const [communities, setCommunities] = useState<Community[]>([])
+  const [communityStatus, setCommunityStatus] = useState<'loading' | 'loaded' | 'error'>('loading')
+  const [communityAttempt, setCommunityAttempt] = useState(0)
   const [fields, setFields] = useState<Record<string, string>>({})
   const active = useRef(true)
   const published = useRef(false)
@@ -25,6 +29,17 @@ export function SubmitPage() {
     active.current = true
     return () => { active.current = false }
   }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 12_000)
+    let current = true
+    fetchCommunities(controller.signal).then(values => {
+      if (current) { setCommunities(values); setCommunityStatus('loaded') }
+    }).catch(() => { if (current) setCommunityStatus('error') })
+      .finally(() => window.clearTimeout(timeout))
+    return () => { current = false; controller.abort(); window.clearTimeout(timeout) }
+  }, [communityAttempt])
 
   useEffect(() => {
     if (!published.current) setSaved(saveDraft(draft))
@@ -39,6 +54,11 @@ export function SubmitPage() {
     if (!signedIn || submitting.current) return
     setError('')
     setFields({})
+    if (!draft.communityName.trim()) {
+      setFields({ communityId: 'Choose a community.' })
+      setError('Check the post fields and try again.')
+      return
+    }
     if (!draft.title.trim()) {
       setFields({ title: 'Title is required.' })
       setError('Check the post fields and try again.')
@@ -48,7 +68,14 @@ export function SubmitPage() {
     setPending(true)
     const submittedDraft = { ...draft }
     try {
-      const post = await createPost(submittedDraft.title, submittedDraft.body)
+      let community: Community | null
+      try {
+        community = await fetchCommunity(submittedDraft.communityName, AbortSignal.timeout(12_000))
+      } catch {
+        throw new PostError('Couldn’t check the community. Please try again; your draft is still here.', 503)
+      }
+      if (!community) throw new PostError('Choose an existing community.', 400, { communityId: 'That community could not be found.' })
+      const post = await createPost(submittedDraft.title, submittedDraft.body, community.id)
       published.current = true
       clearDraft(submittedDraft)
       if (active.current) navigate(`/posts/${post.id}`, { replace: true })
@@ -71,7 +98,7 @@ export function SubmitPage() {
 
   function discard() {
     clearDraft()
-    setDraft({ title: '', body: '' })
+    setDraft({ title: '', body: '', communityName: '' })
     setError('')
     setFields({})
   }
@@ -103,6 +130,22 @@ export function SubmitPage() {
       )}
       <form onSubmit={(event) => void submit(event)} className="mt-6 space-y-5" aria-busy={pending}>
         <div>
+          <label htmlFor="post-community" className="font-medium">Community</label>
+          <input id="post-community" name="communityName" list="community-suggestions" required minLength={3} maxLength={21}
+            pattern="[A-Za-z0-9_]{3,21}" autoCapitalize="none" spellCheck={false}
+            value={draft.communityName} onChange={event => setDraft({ ...draft, communityName: event.target.value })}
+            disabled={pending} readOnly={!signedIn} aria-invalid={Boolean(fields.communityId)}
+            aria-describedby="post-community-hint post-community-error" className={inputClass} />
+          <datalist id="community-suggestions">
+            {communities.map(community => <option key={community.id} value={community.name}>{community.title}</option>)}
+          </datalist>
+          <p id="post-community-hint" className="mt-2 text-sm text-slate-600 dark:text-slate-300">Choose a suggestion or enter an exact community name, without r/.</p>
+          {communityStatus === 'loading' && <p role="status" className="mt-2 text-sm">Loading suggestions…</p>}
+          {communityStatus === 'error' && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">Suggestions unavailable. You can enter a name or <button type="button" onClick={() => { setCommunityStatus('loading'); setCommunityAttempt(value => value + 1) }} className="rounded underline focus-visible:outline-2">retry</button>.</p>}
+          {communityStatus === 'loaded' && communities.length === 0 && <p className="mt-2 text-sm">No communities found. <Link to="/communities/new" className="rounded underline focus-visible:outline-2">Create a community</Link> first.</p>}
+          <p id="post-community-error" className="mt-2 text-sm text-red-700 dark:text-red-300">{fields.communityId}</p>
+        </div>
+        <div>
           <label htmlFor="post-title" className="font-medium">Title</label>
           <input id="post-title" name="title" required maxLength={300} value={draft.title}
             onChange={(event) => setDraft({ ...draft, title: event.target.value })}
@@ -128,7 +171,7 @@ export function SubmitPage() {
           <button type="submit" disabled={!signedIn || pending} className="rounded-full bg-orange-700 px-6 py-3 font-semibold text-white hover:bg-orange-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-orange-600 disabled:cursor-not-allowed disabled:opacity-60">
             {pending ? 'Publishing…' : 'Publish post'}
           </button>
-          <button type="button" disabled={pending || (!draft.title && !draft.body)} onClick={discard} className="rounded px-2 py-2 font-medium text-slate-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 disabled:opacity-50 dark:text-slate-300">Discard draft</button>
+          <button type="button" disabled={pending || (!draft.title && !draft.body && !draft.communityName)} onClick={discard} className="rounded px-2 py-2 font-medium text-slate-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 disabled:opacity-50 dark:text-slate-300">Discard draft</button>
           <Link to="/" className="rounded font-medium text-orange-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 dark:text-orange-400">Back to feed</Link>
         </div>
       </form>

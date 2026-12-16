@@ -1,6 +1,6 @@
 import { afterEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CommunityError, createCommunity, fetchCommunities } from '../src/communities/api.ts'
+import { CommunityError, createCommunity, fetchCommunities, fetchCommunity } from '../src/communities/api.ts'
 import { clearCommunityDraft, COMMUNITY_DRAFT_KEY, loadCommunityDraft, saveCommunityDraft } from '../src/communities/draft.ts'
 import { DRAFT_KEY } from '../src/posts/draft.ts'
 
@@ -112,4 +112,20 @@ test('corrupt community storage falls back to an empty form', () => {
   const target = storage()
   target.setItem(COMMUNITY_DRAFT_KEY, '{')
   assert.deepEqual(loadCommunityDraft(target), { name: '', title: '', description: '' })
+})
+
+
+test('exact community lookup works independently of the first directory page', async () => {
+  const request = mock.method(globalThis, 'fetch', async () => Response.json(community))
+  assert.deepEqual(await fetchCommunity('LearnJava', new AbortController().signal), community)
+  assert.equal(request.mock.calls.length, 1)
+  assert.equal(request.mock.calls[0].arguments[0], '/api/communities/LearnJava')
+})
+
+test('community lookup distinguishes missing communities from outages', async () => {
+  mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }))
+  assert.equal(await fetchCommunity('missing', new AbortController().signal), null)
+  mock.restoreAll()
+  mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }))
+  await assert.rejects(fetchCommunity('learnjava', new AbortController().signal), /lookup unavailable/)
 })

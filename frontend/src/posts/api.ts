@@ -6,6 +6,7 @@ export type Post = {
   body: string
   createdAt: string
   author: { id: number; username: string } | null
+  community: { id: number; name: string } | null
 }
 
 function isPost(value: unknown): value is Post {
@@ -18,7 +19,11 @@ function isPost(value: unknown): value is Post {
     'author' in value && (value.author === null ||
       (typeof value.author === 'object' && value.author !== null &&
         'id' in value.author && typeof value.author.id === 'number' &&
-        'username' in value.author && typeof value.author.username === 'string'))
+        'username' in value.author && typeof value.author.username === 'string')) &&
+    'community' in value && (value.community === null ||
+      (typeof value.community === 'object' && value.community !== null &&
+        'id' in value.community && typeof value.community.id === 'number' &&
+        'name' in value.community && typeof value.community.name === 'string'))
 }
 
 export async function fetchPosts(signal: AbortSignal): Promise<Post[]> {
@@ -53,12 +58,12 @@ export class PostError extends Error {
   }
 }
 
-export async function createPost(title: string, body: string): Promise<Post> {
+export async function createPost(title: string, body: string, communityId: number): Promise<Post> {
   let response: Response
   try {
     response = await csrfPost('/api/posts', {
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, body }),
+      body: JSON.stringify({ title, body, communityId }),
     })
   } catch (error) {
     if (error instanceof AuthError) throw new PostError(error.message, error.status)
@@ -70,7 +75,7 @@ export async function createPost(title: string, body: string): Promise<Post> {
       const problem: unknown = await response.json().catch(() => null)
       if (problem && typeof problem === 'object' && 'errors' in problem &&
         problem.errors && typeof problem.errors === 'object') {
-        for (const field of ['title', 'body']) {
+        for (const field of ['title', 'body', 'communityId']) {
           const message = (problem.errors as Record<string, unknown>)[field]
           if (typeof message === 'string') fields[field] = message
         }

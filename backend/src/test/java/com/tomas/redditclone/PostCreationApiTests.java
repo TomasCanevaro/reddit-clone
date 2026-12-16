@@ -5,6 +5,7 @@ import com.tomas.redditclone.users.RegistrationRequest;
 import com.tomas.redditclone.users.RegistrationService;
 import com.tomas.redditclone.users.UserResponse;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -17,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.OffsetDateTime;
 import java.util.Map;
@@ -47,6 +49,16 @@ class PostCreationApiTests {
     @Autowired
     RegistrationService registrationService;
 
+    private long communityId;
+
+    @BeforeEach
+    void createCommunityForPublishing() {
+        var creator = account();
+        communityId = jdbcTemplate.queryForObject(
+                "INSERT INTO communities (name, title, created_by) VALUES (?, ?, ?) RETURNING id",
+                Long.class, uniqueUsername(), "Test community", creator.profile().id());
+    }
+
     @Test
     void createsPostOwnedBySignedInUserAndReturnsLocation() throws Exception {
         var author = account();
@@ -56,6 +68,8 @@ class PostCreationApiTests {
                 .andExpect(content().contentTypeCompatibleWith("application/json"))
                 .andExpect(jsonPath("$.title").value("My first post"))
                 .andExpect(jsonPath("$.body").value(body))
+                .andExpect(jsonPath("$.community.id").value(communityId))
+                .andExpect(jsonPath("$.community.name").isString())
                 .andExpect(jsonPath("$.author.id").value(author.profile().id()))
                 .andExpect(jsonPath("$.author.username").value(author.profile().username()))
                 .andExpect(jsonPath("$.author.passwordHash").doesNotExist())
@@ -74,7 +88,7 @@ class PostCreationApiTests {
     @ParameterizedTest
     @ValueSource(strings = {"{\"title\":\"Title only\"}", "{\"title\":\"Null body\",\"body\":null}", "{\"title\":\"Empty body\",\"body\":\"\"}"})
     void acceptsMissingNullOrEmptyBody(String json) throws Exception {
-        mockMvc.perform(postAs(account()).content(json))
+        mockMvc.perform(postAs(account()).content(withCommunity(json)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.body").value(""));
     }
@@ -91,7 +105,7 @@ class PostCreationApiTests {
     @MethodSource("invalidPosts")
     void rejectsInvalidContentWithoutSavingPost(String json) throws Exception {
         long before = postCount();
-        mockMvc.perform(postAs(account()).content(json))
+        mockMvc.perform(postAs(account()).content(withCommunity(json)))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.errors").isMap());
@@ -153,7 +167,7 @@ class PostCreationApiTests {
         String payload = objectMapper.writeValueAsString(Map.of(
                 "title", "My own post", "body", "Not someone else's post.",
                 "authorId", otherUser.profile().id(), "author_id", otherUser.profile().id()));
-        var result = mockMvc.perform(postAs(actualAuthor).content(payload))
+        var result = mockMvc.perform(postAs(actualAuthor).content(withCommunity(payload)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.author.id").value(actualAuthor.profile().id()))
                 .andExpect(jsonPath("$.author.username").value(actualAuthor.profile().username()))
@@ -200,8 +214,36 @@ class PostCreationApiTests {
                 uniqueUsername(), "test-only-hash-placeholder");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"communityId\":null}", "{\"communityId\":0}", "{\"communityId\":-1}"})
+    void requiresPositiveCommunityId(String raw) throws Exception {
+        var data = (ObjectNode) objectMapper.readTree(raw);
+        data.put("title", "A valid title");
+        long before = postCount();
+        mockMvc.perform(postAs(account()).content(objectMapper.writeValueAsString(data)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.communityId").isString());
+        assertEquals(before, postCount());
+    }
+
+    @Test
+    void rejectsNonexistentCommunityWithoutSavingPost() throws Exception {
+        long before = postCount();
+        String payload = objectMapper.writeValueAsString(Map.of("title", "Valid title", "communityId", Long.MAX_VALUE));
+        mockMvc.perform(postAs(account()).content(payload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.communityId").value("Choose an existing community."));
+        assertEquals(before, postCount());
+    }
+
+    private String withCommunity(String json) {
+        var data = (ObjectNode) objectMapper.readTree(json);
+        data.put("communityId", communityId);
+        return objectMapper.writeValueAsString(data);
+    }
+
     private String json(String title, String body) {
-        return objectMapper.writeValueAsString(Map.of("title", title, "body", body));
+        return objectMapper.writeValueAsString(Map.of("title", title, "body", body, "communityId", communityId));
     }
 
     private long postCount() {

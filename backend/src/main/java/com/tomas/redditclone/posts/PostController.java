@@ -60,6 +60,13 @@ public class PostController {
         return problem;
     }
 
+    @ExceptionHandler(InvalidCommunityException.class)
+    ProblemDetail invalidCommunity(InvalidCommunityException exception) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Check the post fields.");
+        problem.setProperty("errors", Map.of("communityId", exception.getMessage()));
+        return problem;
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail invalidJson() {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Provide a valid post JSON object.");

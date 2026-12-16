@@ -85,6 +85,7 @@ class PostApiTests {
                 .andExpect(jsonPath("$.title").value("Requested post"))
                 .andExpect(jsonPath("$.body").value("Full post body"))
                 .andExpect(jsonPath("$.author").isEmpty())
+                .andExpect(jsonPath("$.community").isEmpty())
                 .andExpect(jsonPath("$.createdAt").value("2026-01-01T10:00:00Z"));
     }
 
@@ -94,18 +95,25 @@ class PostApiTests {
         Long authorId = jdbcTemplate.queryForObject(
                 "INSERT INTO users (username, password_hash) VALUES (?, ?) RETURNING id",
                 Long.class, username, "test-only-hash-placeholder");
+        Long communityId = jdbcTemplate.queryForObject(
+                "INSERT INTO communities (name, title, created_by) VALUES (?, ?, ?) RETURNING id",
+                Long.class, username, "Community title", authorId);
         Long postId = jdbcTemplate.queryForObject(
-                "INSERT INTO posts (title, author_id) VALUES (?, ?) RETURNING id",
-                Long.class, "An authored post", authorId);
+                "INSERT INTO posts (title, author_id, community_id) VALUES (?, ?, ?) RETURNING id",
+                Long.class, "An authored post", authorId, communityId);
 
         mockMvc.perform(get("/api/posts"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].community.id").value(communityId))
+                .andExpect(jsonPath("$[0].community.name").value(username))
                 .andExpect(jsonPath("$[0].author.id").value(authorId))
                 .andExpect(jsonPath("$[0].author.username").value(username))
                 .andExpect(jsonPath("$[0].author.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$[0].author.password_hash").doesNotExist());
         mockMvc.perform(get("/api/posts/{id}", postId))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.community.id").value(communityId))
+                .andExpect(jsonPath("$.community.name").value(username))
                 .andExpect(jsonPath("$.author.id").value(authorId))
                 .andExpect(jsonPath("$.author.username").value(username))
                 .andExpect(jsonPath("$.author.passwordHash").doesNotExist())

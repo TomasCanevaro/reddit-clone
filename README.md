@@ -3,7 +3,7 @@
 A learning project built incrementally with Spring Boot, React, TypeScript,
 Tailwind CSS, and PostgreSQL.
 
-## Current step: React community directory and creation form
+## Current step: publishing posts into communities
 
 The backend uses Java 25, Spring Boot, Maven, and PostgreSQL 18. The frontend
 uses React, TypeScript, Tailwind CSS, and Vite. The feed displays the newest posts from the backend API.
@@ -208,6 +208,7 @@ The endpoint returns a JSON array containing the 50 newest posts, ordered by
 This initial limit bounds the response; pagination will be added later.
 Each post contains `id`, `title`, `body`, `createdAt` (an ISO-8601 timestamp),
 and `author` (an object with `id` and `username`, or null for legacy/sample posts).
+`community` contains `id` and `name`, or null for older unassigned posts.
 
 To load optional sample posts, run from the repository root:
 
@@ -541,7 +542,8 @@ include public author metadata, as described below.
 
 ### Create a post through the API
 
-`POST /api/posts` accepts JSON with a required `title` and optional `body`.
+`POST /api/posts` accepts JSON with required `title` and `communityId`, plus
+an optional `body`. `communityId` must be a positive ID of an existing community.
 It requires an authenticated session and a valid CSRF token.
 
 - Titles must be nonblank and at most 300 characters before normalization.
@@ -551,12 +553,14 @@ It requires an authenticated session and a valid CSRF token.
 - The author is always the signed-in account. Client-supplied author IDs are
   ignored; they cannot assign the post to someone else.
 - Success returns HTTP 201, the created post (`id`, `title`, `body`,
-  `createdAt`, `author`), and a `Location: /api/posts/{id}` header.
+  `createdAt`, `author`, `community`), and a `Location: /api/posts/{id}` header.
 - Invalid fields or malformed JSON return 400. Anonymous requests with valid
   CSRF return 401; missing or invalid CSRF returns 403 before the handler runs.
 
 After restarting Spring Boot, log in using the session walkthrough above.
-Before logging out, obtain a fresh token and publish a local test post:
+Before logging out, obtain a fresh token and publish a local test post.
+Replace the example community ID `1` with an ID from `GET /api/communities`;
+create a community first if the directory is empty:
 
 ```bash
 AUTH_CSRF=$(curl -fsS -c "$AUTH_COOKIES" -b "$AUTH_COOKIES" http://localhost:8080/api/auth/csrf | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
@@ -565,7 +569,7 @@ curl -i http://localhost:8080/api/posts \
   -b "$AUTH_COOKIES" -c "$AUTH_COOKIES" \
   -H "X-CSRF-TOKEN: $AUTH_CSRF" \
   -H 'Content-Type: application/json' \
-  -d '{"title":"My first published post","body":"Hello from my signed-in account!"}'
+  -d '{"title":"My first published post","body":"Hello from my signed-in account!","communityId":1}'
 ```
 
 This persists a real post in the local database. Open its ID at
@@ -579,7 +583,9 @@ sudo docker compose exec postgres psql -U reddit -d reddit_clone -c 'SELECT p.id
 `PostController` validates input and obtains the author from `AccountPrincipal`.
 `PostCreationService` normalizes the title/body. `PostRepository` inserts
 the post and reads it back with its author in the same service transaction.
-If readback fails, the insert rolls back as well. Feed/detail queries use a
+If readback fails, the insert rolls back as well. The insert selects the
+requested community by ID; if none exists, no post is inserted and the API
+returns a 400 `errors.communityId` message. Feed/detail queries use a
 left join to include author IDs and usernames without dropping authorless
 sample posts. No new database migration is needed.
 
@@ -655,9 +661,8 @@ The name identifies the community, such as `learnjava`; its title can be
 only in capitalization from becoming separate communities.
 
 Posts receive a nullable `community_id` foreign key. Existing posts retain
-their content and authors and have no community assigned. The current post
-creation API continues to work unchanged while community selection is built.
-Later, new posts will require an explicitly selected community. Existing
+their content and authors and have no community assigned. New posts require an explicitly selected community in the creation API.
+The nullable column preserves older posts without retroactively assigning them. Existing
 content is not assigned to an invented default community.
 
 Foreign keys reject nonexistent creators and communities. Deleting a community
@@ -676,8 +681,7 @@ sudo docker compose exec postgres psql -U reddit -d reddit_clone -c '\d posts'
 `CommunitiesSchemaTests` checks metadata, case-insensitive uniqueness, name
 format, required title, creator references, post relationships, compatibility
 with unassigned posts, and restricted deletion. Test rows are rolled back.
-The community API is described below. Community pages and selecting a
-community when publishing a post will follow.
+The community API is described below. Community-specific post pages will follow; publishing now requires a community.
 
 ### Browse and create communities through the API
 
@@ -726,8 +730,8 @@ curl -i http://localhost:8080/api/communities/LEARNJAVA
 
 An empty directory returns `[]` with 200. Directory pagination will be added
 later; this first endpoint caps results at 50. These endpoints do not yet
-provide community-specific post feeds or change the existing post-creation
-contract.
+provide community-specific post feeds. Post creation now requires a community ID
+as described above.
 
 `CommunityController` handles HTTP and validation. `CommunityCreationService`
 normalizes input; `CommunityRepository` performs parameterized SQL. As with
@@ -744,8 +748,8 @@ inserts/deletes are rolled back so existing posts and communities remain.
 The header's **Communities** link opens `/communities`, a public alphabetical
 directory. It handles loading, an empty directory, errors/retry, and the API's
 50-entry limit. Each entry shows its name, display title, and description.
-Community-specific post pages and selecting a community when publishing are
-separate upcoming checkpoints.
+Community-specific post pages are an upcoming checkpoint. The publishing
+form now supports selecting a community.
 
 **Create community** opens `/communities/new`. Signed-in users can fill in the
 name, title, and optional description. Native browser checks and server field
@@ -778,6 +782,43 @@ Browser review, with PostgreSQL, Spring Boot, and Vite running:
 Frontend tests cover directory responses, credentialed/CSRF creation requests,
 validation/conflict errors, expired sessions, uncertain network outcomes, and
 draft restoration/isolation. Run `npm test` and `npm run build` in `frontend/`.
+
+### Select a community when publishing
+
+`/submit` includes a required community field. The directory provides name
+suggestions; you can also enter an exact name, including one outside the
+first 50 directory entries. Enter the name without `r/`. Before publishing,
+the client looks it up case-insensitively and submits its ID. The backend
+independently validates that the ID is positive and references a community.
+Any signed-in user can publish to a community in this MVP.
+
+A nonexistent name shows an inline community error and preserves the draft.
+If suggestions cannot load, the form offers a retry and still allows an exact
+name. If there are no communities, it links to the creation form. The saved
+post draft now includes the community name, so reloads and login recovery
+preserve the selection. Older saved drafts keep their title/body and start
+with an empty community field.
+
+Feed and detail responses include a public `community: {id, name}` value;
+post cards show `r/name` alongside the author. Older posts with null community
+remain readable. No schema migration is needed because V4 already added the
+nullable relationship; the new requirement is enforced for API creation.
+
+Browser review after restarting the backend and frontend:
+
+1. Create a community if needed. Open **Create post**, choose its suggested
+   name, and publish. Check the community label on the detail page and feed.
+2. Enter an exact name using different capitalization. Verify it resolves.
+3. Try a nonexistent community and check the inline error and retained draft.
+4. Reload a draft or go through login recovery. Verify the community, title,
+   and body remain. Discarding/publishing should clear the entire draft.
+5. Check an older unassigned post still displays. Review both themes and
+   keyboard navigation through the community field.
+
+Backend tests cover missing/null/nonpositive/nonexistent community IDs,
+creation/readback metadata, and legacy null communities. Frontend tests cover
+request payloads, metadata validation, exact-name lookup, and migration and
+preservation of saved community selections.
 
 ## Development workflow
 

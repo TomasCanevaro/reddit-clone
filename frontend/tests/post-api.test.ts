@@ -2,7 +2,7 @@ import { afterEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createPost, fetchPost, PostError } from '../src/posts/api.ts'
 
-const post = { id: 61, title: 'Example', body: 'Full body', createdAt: '2026-01-03T10:00:00Z', author: null }
+const post = { id: 61, title: 'Example', body: 'Full body', createdAt: '2026-01-03T10:00:00Z', author: null, community: null }
 afterEach(() => mock.restoreAll())
 
 test('fetches a post by its route ID and forwards the abort signal', async () => {
@@ -49,10 +49,10 @@ test('publishes JSON content with CSRF and cookies, without choosing an author',
     assert.equal(options.method, 'POST')
     assert.equal(new Headers(options.headers).get('X-CSRF-TOKEN'), 'fresh-token')
     assert.equal(new Headers(options.headers).get('Content-Type'), 'application/json')
-    assert.deepEqual(JSON.parse(options.body as string), { title: 'Example', body: 'Full body' })
+    assert.deepEqual(JSON.parse(options.body as string), { title: 'Example', body: 'Full body', communityId: 7 })
     return Response.json(authored, { status: 201 })
   })
-  assert.deepEqual(await createPost('Example', 'Full body'), authored)
+  assert.deepEqual(await createPost('Example', 'Full body', 7), authored)
   assert.equal(request.mock.calls.length, 2)
 })
 
@@ -60,18 +60,18 @@ test('expired login returns a distinct post error without repeating the publicat
   const request = mock.method(globalThis, 'fetch', async (path: string) => path === '/api/auth/csrf'
     ? Response.json({ headerName: 'X-CSRF-TOKEN', token: 'fresh-token' })
     : new Response(null, { status: 401 }))
-  await assert.rejects(createPost('Example', ''), (error) => error instanceof PostError && error.status === 401)
+  await assert.rejects(createPost('Example', '', 7), (error) => error instanceof PostError && error.status === 401)
   assert.equal(request.mock.calls.length, 2)
 })
 
 test('publication retains only title and body validation errors', async () => {
   mock.method(globalThis, 'fetch', async (path: string) => path === '/api/auth/csrf'
     ? Response.json({ headerName: 'X-CSRF-TOKEN', token: 'fresh-token' })
-    : Response.json({ errors: { title: 'Title is required.', body: 'Too long.', authorId: 'Private detail' } }, { status: 400 }))
-  await assert.rejects(createPost('', ''), (error) => {
+    : Response.json({ errors: { title: 'Title is required.', body: 'Too long.', communityId: 'Choose a community.', authorId: 'Private detail' } }, { status: 400 }))
+  await assert.rejects(createPost('', '', 7), (error) => {
     assert.ok(error instanceof PostError)
     assert.equal(error.status, 400)
-    assert.deepEqual(error.fields, { title: 'Title is required.', body: 'Too long.' })
+    assert.deepEqual(error.fields, { title: 'Title is required.', body: 'Too long.', communityId: 'Choose a community.' })
     return true
   })
 })
@@ -81,7 +81,7 @@ test('does not retry a publication after a network failure with an unknown outco
     if (path === '/api/auth/csrf') return Response.json({ headerName: 'X-CSRF-TOKEN', token: 'fresh-token' })
     throw new TypeError('Network disconnected')
   })
-  await assert.rejects(createPost('Example', ''), /Check the feed before trying again/)
+  await assert.rejects(createPost('Example', '', 7), /Check the feed before trying again/)
   assert.equal(request.mock.calls.length, 2)
 })
 
@@ -89,7 +89,7 @@ test('does not retry a server error that could have occurred after publishing', 
   const request = mock.method(globalThis, 'fetch', async (path: string) => path === '/api/auth/csrf'
     ? Response.json({ headerName: 'X-CSRF-TOKEN', token: 'fresh-token' })
     : new Response(null, { status: 500 }))
-  await assert.rejects(createPost('Example', ''), /Check the feed before trying again/)
+  await assert.rejects(createPost('Example', '', 7), /Check the feed before trying again/)
   assert.equal(request.mock.calls.length, 2)
 })
 
@@ -97,5 +97,17 @@ test('reports an uncertain outcome if the created-post response is malformed', a
   mock.method(globalThis, 'fetch', async (path: string) => path === '/api/auth/csrf'
     ? Response.json({ headerName: 'X-CSRF-TOKEN', token: 'fresh-token' })
     : Response.json({ id: 61 }, { status: 201 }))
-  await assert.rejects(createPost('Example', ''), /Check the feed before trying again/)
+  await assert.rejects(createPost('Example', '', 7), /Check the feed before trying again/)
+})
+
+
+test('post responses include a community or null for older posts', async () => {
+  const assigned = { ...post, community: { id: 7, name: 'learnjava' } }
+  mock.method(globalThis, 'fetch', async () => Response.json(assigned))
+  assert.deepEqual(await fetchPost('61', new AbortController().signal), assigned)
+})
+
+test('rejects malformed community metadata', async () => {
+  mock.method(globalThis, 'fetch', async () => Response.json({ ...post, community: { id: 7, name: 42 } }))
+  await assert.rejects(fetchPost('61', new AbortController().signal), /Unexpected post response/)
 })

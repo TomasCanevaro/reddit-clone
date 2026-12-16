@@ -31,6 +31,15 @@ export async function fetchCommunities(signal: AbortSignal): Promise<Community[]
   return data
 }
 
+export async function fetchCommunity(name: string, signal: AbortSignal): Promise<Community | null> {
+  const response = await fetch(`/api/communities/${encodeURIComponent(name)}`, { signal, cache: 'no-store', credentials: 'same-origin' })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error('Community lookup unavailable')
+  const data: unknown = await response.json()
+  if (!isCommunity(data)) throw new Error('Unexpected community response')
+  return data
+}
+
 export async function createCommunity(input: CommunityInput): Promise<Community> {
   let response: Response
   const uncertain = 'Couldn’t confirm creation. Check the community directory before trying again. Your draft is still here.'
