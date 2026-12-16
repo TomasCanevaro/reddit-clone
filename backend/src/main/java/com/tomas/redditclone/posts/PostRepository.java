@@ -51,6 +51,20 @@ public class PostRepository {
                 """, POST_MAPPER, id).stream().findFirst();
     }
 
+    public List<Post> findLatestInCommunity(long communityId) {
+        return jdbcTemplate.query("""
+                SELECT p.id, p.title, p.body, p.created_at,
+                       u.id AS author_id, u.username AS author_username,
+                       c.id AS community_id, c.name AS community_name
+                FROM posts p
+                LEFT JOIN users u ON u.id = p.author_id
+                LEFT JOIN communities c ON c.id = p.community_id
+                WHERE p.community_id = ?
+                ORDER BY p.created_at DESC, p.id DESC
+                LIMIT 50
+                """, POST_MAPPER, communityId);
+    }
+
     public Optional<Long> create(String title, String body, long authorId, long communityId) {
         return jdbcTemplate.query("""
                 INSERT INTO posts (title, body, author_id, community_id)

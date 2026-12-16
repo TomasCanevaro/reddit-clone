@@ -10,7 +10,7 @@ export function PostCard({ post, detail = false }: { post: Post; detail?: boolea
   const Heading = detail ? 'h1' : 'h2'
   return (
     <article className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8">
-      {post.community && <p className="mb-2 font-semibold text-orange-700 dark:text-orange-400">r/{post.community.name}</p>}
+      {post.community && <p className="mb-2 font-semibold text-orange-700 dark:text-orange-400"><Link to={`/r/${post.community.name}`} className="rounded hover:underline focus-visible:outline-2 focus-visible:outline-offset-4">r/{post.community.name}</Link></p>}
       <p className="text-sm text-slate-500 dark:text-slate-400">
         {post.author ? `Posted by u/${post.author.username}` : 'Author unavailable'} · <time dateTime={post.createdAt}>{dateFormatter.format(new Date(post.createdAt))}</time>
       </p>

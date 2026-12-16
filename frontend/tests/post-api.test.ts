@@ -1,6 +1,6 @@
 import { afterEach, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createPost, fetchPost, PostError } from '../src/posts/api.ts'
+import { createPost, fetchPost, fetchCommunityPosts, PostError } from '../src/posts/api.ts'
 
 const post = { id: 61, title: 'Example', body: 'Full body', createdAt: '2026-01-03T10:00:00Z', author: null, community: null }
 afterEach(() => mock.restoreAll())
@@ -110,4 +110,34 @@ test('post responses include a community or null for older posts', async () => {
 test('rejects malformed community metadata', async () => {
   mock.method(globalThis, 'fetch', async () => Response.json({ ...post, community: { id: 7, name: 42 } }))
   await assert.rejects(fetchPost('61', new AbortController().signal), /Unexpected post response/)
+})
+
+
+test('fetches posts from the selected community endpoint', async () => {
+  const signal = new AbortController().signal
+  const assigned = { ...post, community: { id: 7, name: 'learnjava' } }
+  const request = mock.method(globalThis, 'fetch', async () => Response.json([assigned]))
+  assert.deepEqual(await fetchCommunityPosts('learnjava', signal), [assigned])
+  assert.equal(request.mock.calls[0].arguments[0], '/api/communities/learnjava/posts')
+  assert.equal(request.mock.calls[0].arguments[1].signal, signal)
+})
+
+test('an existing community can have a valid empty feed', async () => {
+  mock.method(globalThis, 'fetch', async () => Response.json([]))
+  assert.deepEqual(await fetchCommunityPosts('learnjava', new AbortController().signal), [])
+})
+
+test('a missing community feed is distinct from an empty one', async () => {
+  mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }))
+  assert.equal(await fetchCommunityPosts('missing', new AbortController().signal), null)
+})
+
+test('community feed failures are not displayed as empty results', async () => {
+  mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }))
+  await assert.rejects(fetchCommunityPosts('learnjava', new AbortController().signal), /unavailable/)
+})
+
+test('validates post data returned by a community feed', async () => {
+  mock.method(globalThis, 'fetch', async () => Response.json([{ id: 1 }]))
+  await assert.rejects(fetchCommunityPosts('learnjava', new AbortController().signal), /Unexpected community posts response/)
 })

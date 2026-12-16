@@ -6,6 +6,7 @@ import { FeedPage } from './posts/FeedPage'
 import { PostPage } from './posts/PostPage'
 import { SubmitPage } from './posts/SubmitPage'
 import { NotFound } from './posts/NotFound'
+import { CommunityPage } from './communities/CommunityPage'
 import { CommunitiesPage } from './communities/CommunitiesPage'
 import { CreateCommunityPage } from './communities/CreateCommunityPage'
 
@@ -29,6 +30,7 @@ function App() {
         <Routes>
           <Route path="/" element={<FeedPage />} />
           <Route path="/posts/:id" element={<PostPage />} />
+          <Route path="/r/:name" element={<CommunityPage />} />
           <Route path="/communities" element={<CommunitiesPage />} />
           <Route path="/communities/new" element={<CreateCommunityPage />} />
           <Route path="/submit" element={<SubmitPage />} />

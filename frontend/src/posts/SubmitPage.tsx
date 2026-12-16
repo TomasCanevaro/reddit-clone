@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useAuth } from '../auth/AuthContext'
 import { fetchCommunities, fetchCommunity, type Community } from '../communities/api'
 import { createPost, PostError } from './api'
-import { clearDraft, loadDraft, saveDraft } from './draft'
+import { clearDraft, loadDraft, preselectCommunity, saveDraft } from './draft'
 
 const inputClass = 'mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-orange-600 focus:outline-2 focus:outline-orange-600 disabled:opacity-60 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100'
 
 export function SubmitPage() {
   const { state, refresh } = useAuth()
   const navigate = useNavigate()
-  const [draft, setDraft] = useState(() => loadDraft())
+  const [searchParams] = useSearchParams()
+  const [draft, setDraft] = useState(() => preselectCommunity(loadDraft(), searchParams.get('community')))
   const [saved, setSaved] = useState(true)
   const [pending, setPending] = useState(false)
   const [expired, setExpired] = useState(false)

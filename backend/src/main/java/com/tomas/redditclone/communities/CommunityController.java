@@ -1,6 +1,8 @@
 package com.tomas.redditclone.communities;
 
 import com.tomas.redditclone.users.AccountPrincipal;
+import com.tomas.redditclone.posts.Post;
+import com.tomas.redditclone.posts.PostRepository;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -27,11 +29,14 @@ public class CommunityController {
 
     private final CommunityRepository communityRepository;
     private final CommunityCreationService communityCreationService;
+    private final PostRepository postRepository;
 
     public CommunityController(CommunityRepository communityRepository,
-                               CommunityCreationService communityCreationService) {
+                               CommunityCreationService communityCreationService,
+                               PostRepository postRepository) {
         this.communityRepository = communityRepository;
         this.communityCreationService = communityCreationService;
+        this.postRepository = postRepository;
     }
 
     @GetMapping
@@ -42,6 +47,12 @@ public class CommunityController {
     @GetMapping("/{name}")
     public ResponseEntity<Community> getCommunity(@PathVariable("name") String name) {
         return ResponseEntity.of(communityRepository.findByName(name));
+    }
+
+    @GetMapping("/{name}/posts")
+    public ResponseEntity<List<Post>> getCommunityPosts(@PathVariable("name") String name) {
+        return ResponseEntity.of(communityRepository.findByName(name)
+                .map(community -> postRepository.findLatestInCommunity(community.id())));
     }
 
     @PostMapping(consumes = "application/json")

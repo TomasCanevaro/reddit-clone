@@ -35,7 +35,7 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(authorize -> authorize
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/posts", "/api/posts/*",
-                                "/api/communities", "/api/communities/*",
+                                "/api/communities", "/api/communities/*", "/api/communities/*/posts",
                                 "/actuator/health", "/actuator/health/**", "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/posts", "/api/communities").authenticated()

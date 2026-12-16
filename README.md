@@ -3,7 +3,76 @@
 A learning project built incrementally with Spring Boot, React, TypeScript,
 Tailwind CSS, and PostgreSQL.
 
-## Current step: publishing posts into communities
+## MVP checkpoint
+
+This version completes the local flow: register → log in → create a community
+→ open its page → publish a post → browse that community's posts.
+It includes session login/logout with CSRF protection, Argon2id password hashing,
+a public global feed, post detail pages, community directory/pages, community
+selection when posting, draft recovery, and a persistent light/dark theme.
+
+### Start locally (WSL Ubuntu)
+
+Prerequisites: JDK 25, Node.js 24+, npm, and Docker Engine with Compose.
+Use three terminals. From the repository root, start the database:
+
+```bash
+cd /home/user/proyectos/reddit-clone
+sudo docker compose up -d --wait
+```
+
+In the backend terminal:
+
+```bash
+cd /home/user/proyectos/reddit-clone/backend
+./mvnw spring-boot:run
+```
+
+In the frontend terminal:
+
+```bash
+cd /home/user/proyectos/reddit-clone/frontend
+npm ci # first setup or after dependency changes
+npm run dev
+```
+
+Open http://localhost:5173. The backend uses port 8080; PostgreSQL uses
+localhost:5433. Keep both development servers running. Restart the backend
+and refresh the browser after backend changes; restarting signs users out.
+Stop the servers with Ctrl+C and the database with `sudo docker compose stop`.
+The named database volume keeps your data.
+
+### Five-minute MVP review
+
+1. Register a unique username, log in, and reload to verify the session.
+2. Open **Communities**, create a community, then click its name or title.
+3. On `/r/{name}`, check the description and empty feed. Click **Create post**.
+4. Verify the community is preselected. Publish a title and multiline body.
+5. Click the `r/name` label on the post. Its community feed should show that
+   post, while a different community's feed should not.
+6. Check direct community/post URLs after a reload, a missing community, both
+   themes, and logout. Drafts should survive reloads and login recovery.
+
+### Run checks
+
+With PostgreSQL running, use `./mvnw test` in `backend/`. In `frontend/`, run
+`npm test` and `npm run build`. Backend integration tests use the local database;
+application migrations remain applied, while test rows/deletes are rolled back.
+
+### Scope and continuing later
+
+This is a local learning MVP. Comments, votes, moderation, post editing/deletion,
+subscriptions, uploads, search, and deployment are future work. Feeds and the
+community directory return at most 50 items; pagination is not implemented yet.
+Sessions are in memory and expire after 30 idle minutes. The development database
+credentials are public local defaults; deployment configuration is a separate
+step. There is no Redis or message queue requirement for this version.
+
+To resume, start the three services, inspect `git status` and the latest commits,
+and choose one small feature. A useful next checkpoint is top-level comments on
+post detail pages, followed by replies and voting. Keep the existing workflow:
+implement → check → review → commit/push. The sections below explain the current
+architecture and the milestones that built it.
 
 The backend uses Java 25, Spring Boot, Maven, and PostgreSQL 18. The frontend
 uses React, TypeScript, Tailwind CSS, and Vite. The feed displays the newest posts from the backend API.
@@ -176,7 +245,7 @@ requests into PostgreSQL's protocol. Flyway manages database schema migrations.
 | `body` | Text content; defaults to an empty string |
 | `created_at` | Timestamp with time zone, set automatically on insertion |
 
-An index on creation time and ID supports the upcoming newest-first feed.
+An index on creation time and ID supports the newest-first feed.
 Community relationships are introduced by V4, described below.
 
 Spring Boot runs Flyway on startup using our existing database connection.
@@ -668,7 +737,7 @@ content is not assigned to an invented default community.
 Foreign keys reject nonexistent creators and communities. Deleting a community
 with posts, or a user who created a community, is restricted until we implement
 explicit deletion behavior. The index on `(community_id, created_at DESC,
-id DESC)` supports the upcoming newest-first feed within a community.
+id DESC)` supports the newest-first feed within a community.
 
 Flyway applies V4 on backend startup or test runs. From the repository root,
 inspect the schema after running the backend tests:
@@ -681,7 +750,7 @@ sudo docker compose exec postgres psql -U reddit -d reddit_clone -c '\d posts'
 `CommunitiesSchemaTests` checks metadata, case-insensitive uniqueness, name
 format, required title, creator references, post relationships, compatibility
 with unassigned posts, and restricted deletion. Test rows are rolled back.
-The community API is described below. Community-specific post pages will follow; publishing now requires a community.
+The community API is described below. Community pages and their feeds are described below; publishing requires a community.
 
 ### Browse and create communities through the API
 
@@ -729,9 +798,9 @@ curl -i http://localhost:8080/api/communities/LEARNJAVA
 ```
 
 An empty directory returns `[]` with 200. Directory pagination will be added
-later; this first endpoint caps results at 50. These endpoints do not yet
-provide community-specific post feeds. Post creation now requires a community ID
-as described above.
+later; this endpoint caps results at 50. `GET /api/communities/{name}/posts`
+provides the community-specific feed described below. Post creation requires
+a community ID as described above.
 
 `CommunityController` handles HTTP and validation. `CommunityCreationService`
 normalizes input; `CommunityRepository` performs parameterized SQL. As with
@@ -748,8 +817,8 @@ inserts/deletes are rolled back so existing posts and communities remain.
 The header's **Communities** link opens `/communities`, a public alphabetical
 directory. It handles loading, an empty directory, errors/retry, and the API's
 50-entry limit. Each entry shows its name, display title, and description.
-Community-specific post pages are an upcoming checkpoint. The publishing
-form now supports selecting a community.
+Names and titles link to `/r/{name}`, the community page and its post feed.
+The publishing form supports selecting a community.
 
 **Create community** opens `/communities/new`. Signed-in users can fill in the
 name, title, and optional description. Native browser checks and server field
@@ -819,6 +888,31 @@ Backend tests cover missing/null/nonpositive/nonexistent community IDs,
 creation/readback metadata, and legacy null communities. Frontend tests cover
 request payloads, metadata validation, exact-name lookup, and migration and
 preservation of saved community selections.
+
+### Community pages and feeds
+
+Community names/titles in the directory and `r/name` labels on posts link to
+`/r/{name}`. Each page displays the title, description, and up to 50 posts,
+ordered by creation time and ID descending. Its **Create post** link opens
+`/submit?community={name}`, preselecting the community while preserving saved
+title/body text. The selection is saved with the draft, so login recovery works
+even after leaving the query-string URL. Invalid preselection values are ignored.
+
+`GET /api/communities/{name}/posts` is public and case-insensitive. Existing
+communities with no posts return 200 and `[]`; nonexistent communities return
+404. The query filters by community ID and uses the existing V4 feed index.
+Posts from other communities and unassigned legacy posts are excluded from
+this feed but remain eligible for the global feed.
+
+The page has loading, retry, not-found, and empty-feed states. It cancels stale
+requests when navigating between communities and reloads when returning from a
+newly published post. No additional database migration is needed.
+
+Regression coverage checks feed isolation, timestamp/ID ordering, the 50-post
+limit, public access, case-insensitive names, and empty versus missing feeds.
+Frontend tests check community-feed response handling and safe preselection
+without losing draft text. Full browser interactions remain part of the manual
+MVP review above.
 
 ## Development workflow
 

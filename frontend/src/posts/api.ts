@@ -36,6 +36,15 @@ export async function fetchPosts(signal: AbortSignal): Promise<Post[]> {
   return data
 }
 
+export async function fetchCommunityPosts(name: string, signal: AbortSignal): Promise<Post[] | null> {
+  const response = await fetch(`/api/communities/${encodeURIComponent(name)}/posts`, { signal, cache: 'no-store' })
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error('Community posts unavailable')
+  const data: unknown = await response.json()
+  if (!Array.isArray(data) || !data.every(isPost)) throw new Error('Unexpected community posts response')
+  return data
+}
+
 export async function fetchPost(id: string, signal: AbortSignal): Promise<Post | null> {
   const response = await fetch(`/api/posts/${encodeURIComponent(id)}`, { signal, cache: 'no-store' })
   if (response.status === 404) return null

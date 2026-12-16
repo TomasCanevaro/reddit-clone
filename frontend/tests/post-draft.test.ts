@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clearDraft, DRAFT_KEY, loadDraft, saveDraft } from '../src/posts/draft.ts'
+import { clearDraft, DRAFT_KEY, loadDraft, preselectCommunity, saveDraft } from '../src/posts/draft.ts'
 
 function memoryStorage() {
   const values = new Map<string, string>()
@@ -68,4 +68,17 @@ test('changing only the selected community preserves a newer draft', () => {
   saveDraft(newer, storage)
   assert.equal(clearDraft(previous, storage), false)
   assert.deepEqual(loadDraft(storage), newer)
+})
+
+
+test('community Create post preselects the destination without losing draft text', () => {
+  const draft = { title: 'Unfinished title', body: 'Keep these paragraphs.', communityName: 'previous' }
+  assert.deepEqual(preselectCommunity(draft, 'LearnJava'), { ...draft, communityName: 'learnjava' })
+})
+
+test('invalid or absent preselection leaves the saved draft alone', () => {
+  const draft = { title: 'Title', body: 'Body', communityName: 'learnjava' }
+  for (const value of [null, '', '../../outside', 'a'.repeat(22)]) {
+    assert.deepEqual(preselectCommunity(draft, value), draft)
+  }
 })

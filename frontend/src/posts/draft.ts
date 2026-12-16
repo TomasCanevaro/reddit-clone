@@ -40,3 +40,9 @@ export function clearDraft(expected?: PostDraft, storage?: DraftStorage): boolea
     return false
   }
 }
+
+
+export function preselectCommunity(draft: PostDraft, requestedName: string | null): PostDraft {
+  if (!requestedName || !/^[A-Za-z0-9_]{3,21}$/.test(requestedName)) return draft
+  return { ...draft, communityName: requestedName.toLowerCase() }
+}
